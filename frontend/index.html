@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>声学房间模拟器</title>
+<script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #1a1a2e; color: #e0e0e0; height: 100vh; overflow: hidden; }
+.app { display: grid; grid-template-columns: 280px 1fr 380px; grid-template-rows: 48px 1fr; height: 100vh; gap: 1px; background: #2a2a4a; }
+header { grid-column: 1 / -1; background: #16213e; display: flex; align-items: center; justify-content: space-between; padding: 0 16px; }
+header h1 { font-size: 16px; font-weight: 600; color: #4fc3f7; }
+.header-actions { display: flex; gap: 8px; }
+.btn { padding: 6px 12px; border: none; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: 500; }
+.btn-primary { background: #4fc3f7; color: #1a1a2e; }
+.btn-secondary { background: #2a2a4a; color: #e0e0e0; border: 1px solid #4fc3f7; }
+.btn:hover { opacity: 0.85; }
+.panel-left { background: #16213e; overflow-y: auto; padding: 12px; }
+.panel-center { background: #0f0f23; position: relative; }
+.panel-right { background: #16213e; overflow-y: auto; padding: 12px; }
+.section { margin-bottom: 16px; }
+.section-title { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: #4fc3f7; margin-bottom: 8px; font-weight: 600; }
+.form-row { display: flex; gap: 6px; margin-bottom: 6px; align-items: center; }
+.form-row label { font-size: 11px; width: 24px; flex-shrink: 0; color: #aaa; }
+.form-row input, .form-row select { flex: 1; padding: 4px 6px; background: #0f0f23; border: 1px solid #333; border-radius: 3px; color: #e0e0e0; font-size: 12px; }
+.form-row input:focus, .form-row select:focus { outline: none; border-color: #4fc3f7; }
+.wall-group { margin-bottom: 8px; }
+.wall-group label { display: block; font-size: 11px; color: #aaa; margin-bottom: 3px; }
+.wall-group select { width: 100%; padding: 4px 6px; background: #0f0f23; border: 1px solid #333; border-radius: 3px; color: #e0e0e0; font-size: 12px; }
+.chart-container { height: 200px; margin-bottom: 12px; border-radius: 4px; background: #0f0f23; }
+.rt60-indicator { font-size: 11px; padding: 4px 8px; border-radius: 3px; margin-top: 4px; text-align: center; }
+.too-long { background: #ff5252; color: white; }
+.too-short { background: #ffab40; color: #1a1a2e; }
+.optimal { background: #69f0ae; color: #1a1a2e; }
+.mode-legend { display: flex; gap: 8px; margin-top: 8px; font-size: 10px; }
+.mode-legend span { display: flex; align-items: center; gap: 3px; }
+.mode-legend .dot { width: 8px; height: 8px; border-radius: 50%; }
+.risk-badge { display: inline-block; background: #ff5252; color: white; font-size: 10px; padding: 2px 6px; border-radius: 8px; margin: 2px; }
+#room-list { margin-top: 8px; }
+#room-list select { width: 100%; padding: 4px; background: #0f0f23; border: 1px solid #333; color: #e0e0e0; border-radius: 3px; font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>声学房间模拟器 — 镜像源法</h1>
+    <div class="header-actions">
+      <select id="room-select" class="btn btn-secondary" style="min-width:120px">
+        <option value="">-- 加载配置 --</option>
+      </select>
+      <button class="btn btn-primary" onclick="saveRoom()">保存</button>
+      <button class="btn btn-secondary" onclick="deleteRoom()">删除</button>
+    </div>
+  </header>
+
+  <div class="panel-left">
+    <div class="section">
+      <div class="section-title">房间尺寸 (m)</div>
+      <div class="form-row"><label>L</label><input type="number" id="room-length" value="6" step="0.1" min="1" max="30"></div>
+      <div class="form-row"><label>W</label><input type="number" id="room-width" value="4" step="0.1" min="1" max="30"></div>
+      <div class="form-row"><label>H</label><input type="number" id="room-height" value="3" step="0.1" min="1" max="10"></div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">声源位置</div>
+      <div class="form-row"><label>X</label><input type="number" id="src-x" value="2" step="0.1"></div>
+      <div class="form-row"><label>Y</label><input type="number" id="src-y" value="2" step="0.1"></div>
+      <div class="form-row"><label>Z</label><input type="number" id="src-z" value="1.5" step="0.1"></div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">接收点位置</div>
+      <div class="form-row"><label>X</label><input type="number" id="rcv-x" value="4" step="0.1"></div>
+      <div class="form-row"><label>Y</label><input type="number" id="rcv-y" value="2" step="0.1"></div>
+      <div class="form-row"><label>Z</label><input type="number" id="rcv-z" value="1.2" step="0.1"></div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">墙面材料</div>
+      <div class="wall-group"><label>地板</label><select id="mat-floor" data-wall="floor"></select></div>
+      <div class="wall-group"><label>天花板</label><select id="mat-ceiling" data-wall="ceiling"></select></div>
+      <div class="wall-group"><label>前墙</label><select id="mat-front" data-wall="front"></select></div>
+      <div class="wall-group"><label>后墙</label><select id="mat-back" data-wall="back"></select></div>
+      <div class="wall-group"><label>左墙</label><select id="mat-left" data-wall="left"></select></div>
+      <div class="wall-group"><label>右墙</label><select id="mat-right" data-wall="right"></select></div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">镜像源阶数</div>
+      <div class="form-row"><label>N</label><input type="number" id="ism-order" value="2" min="1" max="4"></div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">房间用途</div>
+      <div class="wall-group">
+        <select id="room-usage">
+          <option value="recording">录音棚（人声/乐器录制）</option>
+          <option value="mixing">混音室/母带室</option>
+          <option value="broadcast">播音/配音室</option>
+          <option value="music">音乐排练/小型演奏厅</option>
+          <option value="theater">剧场/报告厅</option>
+        </select>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel-center" id="three-container"></div>
+
+  <div class="panel-right">
+    <div class="section">
+      <div class="section-title">冲激响应 (RIR)</div>
+      <div class="chart-container" id="chart-rir"></div>
+    </div>
+    <div class="section">
+      <div class="section-title">混响时间 RT60</div>
+      <div class="chart-container" id="chart-rt60"></div>
+      <div class="rt60-indicator" id="rt60-status"></div>
+    </div>
+    <div class="section">
+      <div class="section-title">房间简正频率</div>
+      <div class="chart-container" id="chart-modes" style="height:180px"></div>
+      <div id="risk-freq-list"></div>
+      <div class="mode-legend">
+        <span><span class="dot" style="background:#4fc3f7"></span>轴向</span>
+        <span><span class="dot" style="background:#69f0ae"></span>切向</span>
+        <span><span class="dot" style="background:#ffab40"></span>斜向</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const MATERIALS = {
+  concrete: { name: "混凝土", coeffs: {"125":0.01,"250":0.01,"500":0.02,"1000":0.02,"2000":0.02,"4000":0.03} },
+  brick: { name: "砖墙", coeffs: {"125":0.03,"250":0.03,"500":0.03,"1000":0.04,"2000":0.05,"4000":0.07} },
+  glass: { name: "玻璃", coeffs: {"125":0.35,"250":0.25,"500":0.18,"1000":0.12,"2000":0.07,"4000":0.04} },
+  wood_panel: { name: "木板", coeffs: {"125":0.28,"250":0.22,"500":0.17,"1000":0.09,"2000":0.10,"4000":0.11} },
+  acoustic_tile: { name: "吸音板", coeffs: {"125":0.20,"250":0.40,"500":0.70,"1000":0.80,"2000":0.60,"4000":0.40} },
+  carpet: { name: "地毯", coeffs: {"125":0.08,"250":0.24,"500":0.57,"1000":0.69,"2000":0.71,"4000":0.73} },
+  curtain: { name: "厚窗帘", coeffs: {"125":0.07,"250":0.31,"500":0.49,"1000":0.75,"2000":0.70,"4000":0.60} },
+  foam: { name: "吸音棉", coeffs: {"125":0.11,"250":0.30,"500":0.60,"1000":0.90,"2000":0.95,"4000":0.90} },
+};
+
+// Populate material dropdowns
+document.querySelectorAll('[data-wall]').forEach(sel => {
+  for (const [key, mat] of Object.entries(MATERIALS)) {
+    const opt = document.createElement('option');
+    opt.value = key;
+    opt.textContent = mat.name;
+    sel.appendChild(opt);
+  }
+  const wall = sel.dataset.wall;
+  if (wall === 'floor') sel.value = 'carpet';
+  else if (wall === 'ceiling') sel.value = 'acoustic_tile';
+  else sel.value = 'concrete';
+});
+
+// Three.js setup
+const container = document.getElementById('three-container');
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0f0f23);
+const camera = new THREE.PerspectiveCamera(60, container.clientWidth / container.clientHeight, 0.1, 100);
+camera.position.set(8, 6, 8);
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(container.clientWidth, container.clientHeight);
+container.appendChild(renderer.domElement);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+
+let roomMesh, sourceSphere, receiverSphere, imageGroup;
+const gridHelper = new THREE.GridHelper(20, 20, 0x333355, 0x222244);
+scene.add(gridHelper);
+scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+scene.add(new THREE.DirectionalLight(0xffffff, 0.4));
+
+function buildRoom(lx, ly, lz) {
+  if (roomMesh) scene.remove(roomMesh);
+  const geo = new THREE.BoxGeometry(lx, lz, ly);
+  const edges = new THREE.EdgesGeometry(geo);
+  roomMesh = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0x4fc3f7, linewidth: 2 }));
+  roomMesh.position.set(lx/2, lz/2, ly/2);
+  scene.add(roomMesh);
+}
+
+function updateSource(x, y, z) {
+  if (!sourceSphere) {
+    sourceSphere = new THREE.Mesh(
+      new THREE.SphereGeometry(0.12, 16, 16),
+      new THREE.MeshPhongMaterial({ color: 0xff5252 })
+    );
+    scene.add(sourceSphere);
+  }
+  sourceSphere.position.set(x, z, y);
+}
+
+function updateReceiver(x, y, z) {
+  if (!receiverSphere) {
+    receiverSphere = new THREE.Mesh(
+      new THREE.SphereGeometry(0.12, 16, 16),
+      new THREE.MeshPhongMaterial({ color: 0x448aff })
+    );
+    scene.add(receiverSphere);
+  }
+  receiverSphere.position.set(x, z, y);
+}
+
+function updateImageSources(sources, roomDims) {
+  if (imageGroup) scene.remove(imageGroup);
+  imageGroup = new THREE.Group();
+  const lx = roomDims.length, ly = roomDims.width, lz = roomDims.height;
+  const maxAtten = Math.max(...sources.map(s => s.attenuation), 0.01);
+  sources.forEach(s => {
+    // Fold mirror coordinates back into room interior using modulo reflection
+    const fx = foldCoord(s.x, lx);
+    const fy = foldCoord(s.y, ly);
+    const fz = foldCoord(s.z, lz);
+    const scale = 0.04 + 0.08 * (s.attenuation / maxAtten);
+    const color = s.order === 1 ? 0xffeb3b : s.order === 2 ? 0xff9800 : s.order === 3 ? 0xf44336 : 0x9c27b0;
+    const sphere = new THREE.Mesh(
+      new THREE.SphereGeometry(scale, 8, 8),
+      new THREE.MeshPhongMaterial({ color, transparent: true, opacity: 0.35 + 0.45 * (s.attenuation / maxAtten) })
+    );
+    sphere.position.set(fx, fz, fy);
+    imageGroup.add(sphere);
+    // Reflection path line from folded image source to receiver
+    const lineMat = new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.15 });
+    const lineGeo = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(fx, fz, fy),
+      receiverSphere.position.clone()
+    ]);
+    imageGroup.add(new THREE.Line(lineGeo, lineMat));
+  });
+  scene.add(imageGroup);
+}
+
+// Fold coordinate into [0, dim] via triangle wave (mirrors at boundaries)
+function foldCoord(val, dim) {
+  if (dim <= 0) return 0;
+  const normalized = val / dim;
+  const period = Math.floor(normalized);
+  const frac = normalized - period;
+  // Use absolute value of period for even/odd check (handles negatives)
+  const absPeriod = Math.abs(period);
+  return (absPeriod % 2 === 0 ? frac : 1 - frac) * dim;
+}
+
+function animate() {
+  requestAnimationFrame(animate);
+  controls.update();
+  renderer.render(scene, camera);
+}
+animate();
+
+window.addEventListener('resize', () => {
+  camera.aspect = container.clientWidth / container.clientHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(container.clientWidth, container.clientHeight);
+});
+
+// ECharts
+const chartRIR = echarts.init(document.getElementById('chart-rir'));
+const chartRT60 = echarts.init(document.getElementById('chart-rt60'));
+const chartModes = echarts.init(document.getElementById('chart-modes'));
+
+function renderRIR(data) {
+  const step = Math.max(1, Math.floor(data.time_axis.length / 800));
+  const times = [], vals = [];
+  for (let i = 0; i < data.time_axis.length; i += step) {
+    times.push((data.time_axis[i] * 1000).toFixed(1));
+    vals.push(data.impulse_response[i]);
+  }
+  chartRIR.setOption({
+    grid: { top: 10, right: 10, bottom: 30, left: 40 },
+    xAxis: { type: 'category', data: times, name: 'ms', axisLabel: { fontSize: 9, color: '#aaa' }, axisLine: { lineStyle: { color: '#555' } } },
+    yAxis: { type: 'value', axisLabel: { fontSize: 9, color: '#aaa' }, splitLine: { lineStyle: { color: '#222' } } },
+    series: [{ type: 'bar', data: vals, itemStyle: { color: '#4fc3f7' }, barMaxWidth: 2 }],
+    tooltip: { trigger: 'axis' },
+  });
+}
+
+function renderRT60(data) {
+  const status = document.getElementById('rt60-status');
+  const deviations = data.sabine.map((v, i) => v / data.recommended[i]);
+  const avgDev = deviations.reduce((a,b) => a+b, 0) / deviations.length;
+  const avg_sabine = data.sabine.reduce((a,b) => a+b, 0) / data.sabine.length;
+  if (avgDev > 1.3) {
+    status.className = 'rt60-indicator too-long';
+    status.textContent = `混响偏长 (均值${avg_sabine.toFixed(2)}s) — 需增加吸声`;
+  } else if (avgDev < 0.7) {
+    status.className = 'rt60-indicator too-short';
+    status.textContent = `混响偏短 (均值${avg_sabine.toFixed(2)}s) — 可减少吸声`;
+  } else {
+    status.className = 'rt60-indicator optimal';
+    status.textContent = `混响适中 (均值${avg_sabine.toFixed(2)}s)`;
+  }
+
+  chartRT60.setOption({
+    grid: { top: 20, right: 10, bottom: 30, left: 40 },
+    legend: { data: ['Sabine', 'Eyring', '推荐值'], textStyle: { color: '#aaa', fontSize: 10 }, top: 0 },
+    xAxis: { type: 'category', data: data.frequencies.map(f => f + 'Hz'), axisLabel: { fontSize: 9, color: '#aaa' }, axisLine: { lineStyle: { color: '#555' } } },
+    yAxis: { type: 'value', name: 's', axisLabel: { fontSize: 9, color: '#aaa' }, splitLine: { lineStyle: { color: '#222' } } },
+    series: [
+      { name: 'Sabine', type: 'bar', data: data.sabine, itemStyle: { color: '#4fc3f7' } },
+      { name: 'Eyring', type: 'bar', data: data.eyring, itemStyle: { color: '#69f0ae' } },
+      { name: '推荐值', type: 'line', data: data.recommended, lineStyle: { color: '#ff5252', type: 'dashed' }, symbol: 'none' },
+    ],
+    tooltip: { trigger: 'axis' },
+  });
+}
+
+function renderModes(data) {
+  const colorMap = { axial: '#4fc3f7', tangential: '#69f0ae', oblique: '#ffab40' };
+  const scatterData = data.modes.slice(0, 200).map(m => ({
+    value: [m.frequency, m.mode_type === 'axial' ? 1 : m.mode_type === 'tangential' ? 2 : 3],
+    itemStyle: { color: colorMap[m.mode_type] },
+  }));
+
+  chartModes.setOption({
+    grid: { top: 10, right: 10, bottom: 30, left: 40 },
+    xAxis: { type: 'value', name: 'Hz', min: 0, max: 500, axisLabel: { fontSize: 9, color: '#aaa' }, axisLine: { lineStyle: { color: '#555' } } },
+    yAxis: { type: 'value', min: 0, max: 4, axisLabel: { show: false }, splitLine: { lineStyle: { color: '#222' } } },
+    series: [{
+      type: 'scatter',
+      data: scatterData,
+      symbolSize: 6,
+    }],
+    tooltip: { formatter: p => `${p.value[0]} Hz` },
+  });
+
+  const riskEl = document.getElementById('risk-freq-list');
+  if (data.risk_frequencies.length > 0) {
+    riskEl.innerHTML = '<span style="font-size:11px;color:#ff5252">驻波风险频率: </span>' +
+      data.risk_frequencies.map(f => `<span class="risk-badge">${f} Hz</span>`).join('');
+  } else {
+    riskEl.innerHTML = '<span style="font-size:11px;color:#69f0ae">无明显驻波聚集</span>';
+  }
+}
+
+// Simulation
+let debounceTimer = null;
+function scheduleSimulation() {
+  clearTimeout(debounceTimer);
+  debounceTimer = setTimeout(runSimulation, 300);
+}
+
+async function runSimulation() {
+  const config = getConfig();
+  try {
+    const resp = await fetch('/api/simulate/all', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(config),
+    });
+    const data = await resp.json();
+    renderRIR(data.rir);
+    renderRT60(data.rt60);
+    renderModes(data.modes);
+    buildRoom(config.length, config.width, config.height);
+    updateSource(config.source.x, config.source.y, config.source.z);
+    updateReceiver(config.receiver.x, config.receiver.y, config.receiver.z);
+    updateImageSources(data.image_sources, { length: config.length, width: config.width, height: config.height });
+  } catch (e) {
+    console.error('Simulation error:', e);
+  }
+}
+
+function getConfig() {
+  return {
+    name: "Current",
+    length: parseFloat(document.getElementById('room-length').value),
+    width: parseFloat(document.getElementById('room-width').value),
+    height: parseFloat(document.getElementById('room-height').value),
+    source: {
+      x: parseFloat(document.getElementById('src-x').value),
+      y: parseFloat(document.getElementById('src-y').value),
+      z: parseFloat(document.getElementById('src-z').value),
+    },
+    receiver: {
+      x: parseFloat(document.getElementById('rcv-x').value),
+      y: parseFloat(document.getElementById('rcv-y').value),
+      z: parseFloat(document.getElementById('rcv-z').value),
+    },
+    materials: {
+      floor: MATERIALS[document.getElementById('mat-floor').value].coeffs,
+      ceiling: MATERIALS[document.getElementById('mat-ceiling').value].coeffs,
+      front: MATERIALS[document.getElementById('mat-front').value].coeffs,
+      back: MATERIALS[document.getElementById('mat-back').value].coeffs,
+      left: MATERIALS[document.getElementById('mat-left').value].coeffs,
+      right: MATERIALS[document.getElementById('mat-right').value].coeffs,
+    },
+    ism_order: parseInt(document.getElementById('ism-order').value),
+    room_usage: document.getElementById('room-usage').value,
+  };
+}
+
+// Save/Load
+window.saveRoom = async function() {
+  const config = getConfig();
+  const name = prompt('配置名称:', config.name);
+  if (!name) return;
+  config.name = name;
+  const sel = document.getElementById('room-select');
+  const currentId = sel.value;
+  if (currentId) {
+    await fetch(`/api/rooms/${currentId}`, { method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify(config) });
+  } else {
+    const resp = await fetch('/api/rooms', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(config) });
+    const data = await resp.json();
+    sel.value = data.id;
+  }
+  loadRoomList();
+};
+
+window.deleteRoom = async function() {
+  const sel = document.getElementById('room-select');
+  if (!sel.value) return;
+  if (!confirm('确认删除?')) return;
+  await fetch(`/api/rooms/${sel.value}`, { method: 'DELETE' });
+  sel.value = '';
+  loadRoomList();
+};
+
+async function loadRoomList() {
+  const resp = await fetch('/api/rooms');
+  const rooms = await resp.json();
+  const sel = document.getElementById('room-select');
+  const current = sel.value;
+  sel.innerHTML = '<option value="">-- 加载配置 --</option>';
+  rooms.forEach(r => {
+    const opt = document.createElement('option');
+    opt.value = r.id;
+    opt.textContent = r.name;
+    sel.appendChild(opt);
+  });
+  if (current) sel.value = current;
+}
+
+document.getElementById('room-select').addEventListener('change', async function() {
+  if (!this.value) return;
+  const resp = await fetch(`/api/rooms/${this.value}`);
+  const room = await resp.json();
+  document.getElementById('room-length').value = room.length;
+  document.getElementById('room-width').value = room.width;
+  document.getElementById('room-height').value = room.height;
+  document.getElementById('src-x').value = room.source.x;
+  document.getElementById('src-y').value = room.source.y;
+  document.getElementById('src-z').value = room.source.z;
+  document.getElementById('rcv-x').value = room.receiver.x;
+  document.getElementById('rcv-y').value = room.receiver.y;
+  document.getElementById('rcv-z').value = room.receiver.z;
+  document.getElementById('ism-order').value = room.ism_order;
+  document.getElementById('room-usage').value = room.room_usage || 'recording';
+  const mats = room.materials;
+  for (const [wall, coeffs] of Object.entries(mats)) {
+    const sel = document.getElementById(`mat-${wall}`);
+    if (!sel) continue;
+    let best = 'concrete';
+    let bestDiff = Infinity;
+    for (const [key, mat] of Object.entries(MATERIALS)) {
+      const diff = Object.keys(mat.coeffs).reduce((s, f) => s + Math.abs((mat.coeffs[f]||0) - (coeffs[f]||0)), 0);
+      if (diff < bestDiff) { bestDiff = diff; best = key; }
+    }
+    sel.value = best;
+  }
+  scheduleSimulation();
+});
+
+// Bind all inputs
+document.querySelectorAll('input, select').forEach(el => {
+  el.addEventListener('input', scheduleSimulation);
+  el.addEventListener('change', scheduleSimulation);
+});
+
+// Initial run
+loadRoomList();
+runSimulation();
+</script>
+</body>
+</html>
